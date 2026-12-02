@@ -1,27 +1,26 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-import { m } from '@/paraglide/messages.js';
 import { getLocale } from '@/paraglide/runtime.js';
 import { Footer } from '@/blocks/footer';
 import { Header } from '@/blocks/header';
 import { Pricing } from '@/blocks/pricing';
+import { videoSite } from '@/content/video/config';
+import { videoSeoLinks, videoSeoMeta } from '@/content/video/seo';
 
 export const Route = createFileRoute('/pricing')({
-  loader: () => {
-    const locale = getLocale();
+  loader: () => ({ locale: getLocale() }),
+  head: ({ loaderData }) => {
+    const locale = loaderData?.locale ?? 'en';
     return {
-      title: m['landing.pricing.title']({}, { locale }),
-      description: m['landing.pricing.description']({}, { locale }),
+      meta: videoSeoMeta({
+        title: `${videoSite.seo.pricingTitle} | ${videoSite.brandName}`,
+        description: videoSite.seo.pricingDescription,
+        path: '/pricing',
+        locale,
+      }),
+      links: videoSeoLinks('/pricing', locale),
     };
   },
-  head: ({ loaderData }) => ({
-    meta: loaderData
-      ? [
-          { title: loaderData.title },
-          { name: 'description', content: loaderData.description },
-        ]
-      : [],
-  }),
   component: PricingPage,
 });
 

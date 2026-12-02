@@ -2,22 +2,12 @@
 
 import { useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import {
-  Check,
-  Folder,
-  Folders,
-  Headphones,
-  Infinity as InfinityIcon,
-  Mail,
-  Puzzle,
-  Sparkles,
-  Terminal,
-  Zap,
-} from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useSession } from '@/core/auth/client';
 import { useRouter } from '@/core/i18n/navigation';
+import { PaymentType } from '@/core/payment/types';
+import { pricingCatalog } from '@/config/pricing';
 import { apiPost } from '@/lib/api-client';
 import { currentPathWithQuery } from '@/lib/redirect';
 import { m } from '@/paraglide/messages.js';
@@ -33,6 +23,7 @@ import {
   type PricingGroup,
   type PricingPlan,
 } from '@/components/pricing-table';
+import { videoSite } from '@/content/video/config';
 
 const ALL_PROVIDERS: PaymentProvider[] = [
   'stripe',
@@ -41,6 +32,14 @@ const ALL_PROVIDERS: PaymentProvider[] = [
   'alipay',
   'wechat',
 ];
+
+function formatMoney(cents: number, currency: string) {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: currency.toUpperCase(),
+    minimumFractionDigits: 2,
+  }).format(cents / 100);
+}
 
 export function Pricing({ title }: { title?: string } = {}) {
   const router = useRouter();
@@ -59,173 +58,46 @@ export function Pricing({ title }: { title?: string } = {}) {
     [configs]
   );
 
-  const starterFeatures = [
-    { icon: Folder, label: m['landing.pricing.feature_1_project']() },
-    { icon: Sparkles, label: m['landing.pricing.feature_5k_credits']() },
-    { icon: Mail, label: m['landing.pricing.feature_email_support']() },
-  ];
-  const proFeatures = [
-    { icon: Folders, label: m['landing.pricing.feature_unlimited_projects']() },
-    { icon: Sparkles, label: m['landing.pricing.feature_50k_credits']() },
-    { icon: Zap, label: m['landing.pricing.feature_priority_support']() },
-    { icon: Terminal, label: m['landing.pricing.feature_api_access']() },
-  ];
-  const enterpriseFeatures = [
-    { icon: Check, label: m['landing.pricing.feature_everything_pro']() },
-    {
-      icon: InfinityIcon,
-      label: m['landing.pricing.feature_unlimited_credits'](),
-    },
-    {
-      icon: Headphones,
-      label: m['landing.pricing.feature_dedicated_support'](),
-    },
-    { icon: Puzzle, label: m['landing.pricing.feature_custom_integrations']() },
-  ];
-
-  const groups: PricingGroup[] = [
-    {
-      key: 'monthly',
-      label: m['landing.pricing.monthly'](),
-      plans: [
-        {
-          id: 'starter-monthly',
-          name: m['landing.pricing.starter'](),
-          description: m['landing.pricing.starter_desc'](),
-          price: '$9',
-          interval: 'mo',
-          features: starterFeatures,
-          productId: 'starter_monthly',
-          priceInCents: 900,
-          currency: 'usd',
-          credits: 5000,
-          plan: { name: 'Starter', interval: 'month', intervalCount: 1 },
-        },
-        {
-          id: 'pro-monthly',
-          name: m['landing.pricing.pro'](),
-          description: m['landing.pricing.pro_desc'](),
-          price: '$29',
-          interval: 'mo',
-          featured: true,
-          badge: m['landing.pricing.popular'](),
-          features: proFeatures,
-          productId: 'pro_monthly',
-          priceInCents: 2900,
-          currency: 'usd',
-          credits: 50000,
-          plan: { name: 'Pro', interval: 'month', intervalCount: 1 },
-        },
-        {
-          id: 'enterprise-monthly',
-          name: m['landing.pricing.enterprise'](),
-          description: m['landing.pricing.enterprise_desc'](),
-          price: '$99',
-          interval: 'mo',
-          features: enterpriseFeatures,
-          productId: 'enterprise_monthly',
-          priceInCents: 9900,
-          currency: 'usd',
-          credits: 500000,
-          plan: { name: 'Enterprise', interval: 'month', intervalCount: 1 },
-        },
-      ],
-    },
-    {
-      key: 'yearly',
-      label: m['landing.pricing.yearly'](),
-      plans: [
-        {
-          id: 'starter-yearly',
-          name: m['landing.pricing.starter'](),
-          description: m['landing.pricing.starter_desc'](),
-          price: '$86',
-          originalPrice: '$108',
-          interval: 'yr',
-          features: starterFeatures,
-          productId: 'starter_yearly',
-          priceInCents: 8600,
-          currency: 'usd',
-          credits: 60000,
-          plan: { name: 'Starter', interval: 'year', intervalCount: 1 },
-        },
-        {
-          id: 'pro-yearly',
-          name: m['landing.pricing.pro'](),
-          description: m['landing.pricing.pro_desc'](),
-          price: '$278',
-          originalPrice: '$348',
-          interval: 'yr',
-          featured: true,
-          badge: m['landing.pricing.popular'](),
-          features: proFeatures,
-          productId: 'pro_yearly',
-          priceInCents: 27800,
-          currency: 'usd',
-          credits: 600000,
-          plan: { name: 'Pro', interval: 'year', intervalCount: 1 },
-        },
-        {
-          id: 'enterprise-yearly',
-          name: m['landing.pricing.enterprise'](),
-          description: m['landing.pricing.enterprise_desc'](),
-          price: '$950',
-          originalPrice: '$1,188',
-          interval: 'yr',
-          features: enterpriseFeatures,
-          productId: 'enterprise_yearly',
-          priceInCents: 95000,
-          currency: 'usd',
-          credits: 6000000,
-          plan: { name: 'Enterprise', interval: 'year', intervalCount: 1 },
-        },
-      ],
-    },
-    {
-      key: 'lifetime',
-      label: m['landing.pricing.lifetime'](),
-      plans: [
-        {
-          id: 'starter-lifetime',
-          name: m['landing.pricing.starter'](),
-          description: m['landing.pricing.starter_desc'](),
-          price: '$149',
-          features: starterFeatures,
-          productId: 'starter_lifetime',
-          priceInCents: 14900,
-          currency: 'usd',
-          credits: 100000,
-          buttonText: m['landing.pricing.buy_lifetime'](),
-        },
-        {
-          id: 'pro-lifetime',
-          name: m['landing.pricing.pro'](),
-          description: m['landing.pricing.pro_desc'](),
-          price: '$499',
-          features: proFeatures,
-          featured: true,
-          badge: m['landing.pricing.best_value'](),
-          productId: 'pro_lifetime',
-          priceInCents: 49900,
-          currency: 'usd',
-          credits: 1000000,
-          buttonText: m['landing.pricing.buy_lifetime'](),
-        },
-        {
-          id: 'enterprise-lifetime',
-          name: m['landing.pricing.enterprise'](),
-          description: m['landing.pricing.enterprise_desc'](),
-          price: '$1,999',
-          features: enterpriseFeatures,
-          productId: 'enterprise_lifetime',
-          priceInCents: 199900,
-          currency: 'usd',
-          credits: 10000000,
-          buttonText: m['landing.pricing.buy_lifetime'](),
-        },
-      ],
-    },
-  ];
+  /**
+   * Videos are sold one at a time. Products named `video_*` in
+   * src/config/pricing.ts appear here; the catalog's `credits` field is only
+   * the internal generation unit (1 = one video) and is never shown. The
+   * checkout API reads the price from that same catalog, never this page.
+   */
+  const groups: PricingGroup[] = useMemo(() => {
+    const videos = Object.values(pricingCatalog).filter(
+      (product) =>
+        product.type === PaymentType.ONE_TIME &&
+        product.kind !== 'guest_post' &&
+        product.productId.startsWith('video_')
+    );
+    return [
+      {
+        key: 'video',
+        label: 'Per video',
+        plans: videos.map((product, index) => ({
+          id: product.productId,
+          name: product.planName,
+          description: product.description,
+          price: formatMoney(product.priceInCents, product.currency),
+          features: [
+            'Any video template',
+            '16:9 or 9:16 output',
+            'Download from My Videos',
+            'One-time purchase — no subscription',
+          ],
+          featured: index === 0,
+          badge: index === 0 ? 'Pay as you go' : undefined,
+          productId: product.productId,
+          productName: product.productName,
+          priceInCents: product.priceInCents,
+          currency: product.currency,
+          credits: product.credits,
+          buttonText: 'Buy video',
+        })),
+      },
+    ];
+  }, []);
 
   const checkoutMutation = useMutation({
     mutationFn: ({
@@ -302,12 +174,15 @@ export function Pricing({ title }: { title?: string } = {}) {
       className="border-border border-t px-4 py-24 sm:py-32"
     >
       <div className="mx-auto max-w-5xl">
-        <div className="mb-20 text-center">
-          <h2 className="font-serif text-4xl font-normal tracking-tight sm:text-5xl">
-            {title ?? m['landing.pricing.title']()}
-          </h2>
-          <p className="text-muted-foreground mt-5">
-            {m['landing.pricing.description']()}
+        <div className="mb-16 text-center">
+          <h1 className="font-serif text-4xl font-normal tracking-tight sm:text-5xl">
+            {title ?? 'AI video pricing'}
+          </h1>
+          <p className="text-muted-foreground mx-auto mt-5 max-w-2xl">
+            {videoSite.seo.pricingDescription}
+          </p>
+          <p className="text-muted-foreground mt-2 text-sm">
+            ${videoSite.priceUsd} per video · one-time purchase
           </p>
         </div>
         {redeemed && (
@@ -318,7 +193,13 @@ export function Pricing({ title }: { title?: string } = {}) {
             })}
           </p>
         )}
-        <PricingTable groups={groups} onCheckout={handleCheckout} />
+        {groups[0]?.plans.length ? (
+          <PricingTable groups={groups} onCheckout={handleCheckout} />
+        ) : (
+          <p className="text-muted-foreground text-center">
+            No video products are configured yet.
+          </p>
+        )}
       </div>
 
       <PaymentProviderModal

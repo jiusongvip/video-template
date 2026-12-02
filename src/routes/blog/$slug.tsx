@@ -30,6 +30,7 @@ import {
   type BlogPostDetail,
 } from '@/content/posts';
 import { getBlogPostFn, getBlogPreviewFn } from '@/content/posts/server';
+import { videoSite } from '@/content/video/config';
 
 export const Route = createFileRoute('/blog/$slug')({
   // ?preview=1: an unpublished guest post, for its author or a reviewer.
@@ -39,6 +40,8 @@ export const Route = createFileRoute('/blog/$slug')({
       : {},
   loaderDeps: ({ search }) => ({ preview: !!search.preview }),
   loader: async ({ params, deps }) => {
+    // Blog is off by default for the video template — see videoSite.blogEnabled.
+    if (!videoSite.blogEnabled) throw notFound();
     const locale = getLocale();
     const post =
       (deps.preview

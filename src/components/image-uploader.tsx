@@ -24,6 +24,8 @@ interface ImageUploaderProps {
   title?: string;
   emptyHint?: string;
   className?: string;
+  /** `fill` stretches the tile to the container width (large dropzone). */
+  size?: 'default' | 'fill';
   defaultPreviews?: string[];
   onChange?: (items: ImageUploaderValue[]) => void;
 }
@@ -42,25 +44,39 @@ const formatBytes = (bytes?: number) => {
   return `${mb.toFixed(2)} MB`;
 };
 
-const uploadImageFile = async (file: File) => {
-  const formData = new FormData();
-  formData.append('files', file);
+// The upload route accepts up to 10 files per request and rate-limits one
+// request per second per IP/user. Sending a multi-select as one request
+// (instead of one request per file) keeps 2+ reference images working.
+const UPLOAD_BATCH_SIZE = 10;
 
-  const response = await fetch('/api/storage/upload-image', {
-    method: 'POST',
-    body: formData,
-  });
+const uploadImageFiles = async (files: File[]) => {
+  const urls: string[] = [];
+  for (let start = 0; start < files.length; start += UPLOAD_BATCH_SIZE) {
+    const batch = files.slice(start, start + UPLOAD_BATCH_SIZE);
+    const formData = new FormData();
+    batch.forEach((file) => formData.append('files', file));
 
-  if (!response.ok) {
-    throw new Error(`Upload failed with status ${response.status}`);
+    const response = await fetch('/api/storage/upload-image', {
+      method: 'POST',
+      body: formData,
+    });
+
+    if (!response.ok) {
+      throw new Error(`Upload failed with status ${response.status}`);
+    }
+
+    const result = await response.json();
+    if (result.code !== 0 || !result.data?.urls?.length) {
+      throw new Error(result.message || 'Upload failed');
+    }
+    urls.push(...(result.data.urls as string[]));
+
+    if (start + UPLOAD_BATCH_SIZE < files.length) {
+      // Stay under the route's 1 req/s limiter for the rare >10-file select.
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+    }
   }
-
-  const result = await response.json();
-  if (result.code !== 0 || !result.data?.urls?.length) {
-    throw new Error(result.message || 'Upload failed');
-  }
-
-  return result.data.urls[0] as string;
+  return urls;
 };
 
 export function ImageUploader({
@@ -70,6 +86,7 @@ export function ImageUploader({
   title,
   emptyHint,
   className,
+  size = 'default',
   defaultPreviews,
   onChange,
 }: ImageUploaderProps) {
@@ -95,6 +112,7 @@ export function ImageUploader({
 
   const maxCount = allowMultiple ? maxImages : 1;
   const maxBytes = maxSizeMB * 1024 * 1024;
+  const isFill = size === 'fill';
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -161,64 +179,72 @@ export function ImageUploader({
   }, [items]);
 
   const replaceItems = (pairs: Array<{ id: string; file: File }>) => {
-    pairs.forEach(({ id, file }) => {
-      const uploadKey = `${Date.now()}-${Math.random()}`;
-      const nextPreview = URL.createObjectURL(file);
+    const prepared = pairs.map(({ id, file }) => ({
+      id,
+      file,
+      uploadKey: `${Date.now()}-${Math.random()}`,
+      preview: URL.createObjectURL(file),
+    }));
 
-      setItems((prev) =>
-        prev.map((item) => {
-          if (item.id !== id) return item;
-          if (item.preview.startsWith('blob:')) {
-            URL.revokeObjectURL(item.preview);
-          }
-          return {
-            ...item,
-            preview: nextPreview,
-            file,
-            size: file.size,
-            url: undefined,
-            status: 'uploading' as UploadStatus,
-            uploadKey,
-          };
-        })
-      );
+    setItems((prev) =>
+      prev.map((item) => {
+        const replacement = prepared.find((p) => p.id === item.id);
+        if (!replacement) return item;
+        if (item.preview.startsWith('blob:')) {
+          URL.revokeObjectURL(item.preview);
+        }
+        return {
+          ...item,
+          preview: replacement.preview,
+          file: replacement.file,
+          size: replacement.file.size,
+          url: undefined,
+          status: 'uploading' as UploadStatus,
+          uploadKey: replacement.uploadKey,
+        };
+      })
+    );
 
-      uploadImageFile(file)
-        .then((url) => {
-          setItems((prev) =>
-            prev.map((item) => {
-              if (item.id !== id) return item;
-              if (item.uploadKey !== uploadKey) return item;
-              if (item.preview.startsWith('blob:')) {
-                URL.revokeObjectURL(item.preview);
-              }
-              return {
-                ...item,
-                preview: url,
-                url,
-                status: 'uploaded' as UploadStatus,
-                file: undefined,
-              };
-            })
-          );
-        })
-        .catch((error: any) => {
-          console.error('Upload failed:', error);
-          toast.error(
-            error?.message ? `Upload failed: ${error.message}` : 'Upload failed'
-          );
-          setItems((prev) =>
-            prev.map((item) => {
-              if (item.id !== id) return item;
-              if (item.uploadKey !== uploadKey) return item;
-              return { ...item, status: 'error' as UploadStatus };
-            })
-          );
-        })
-        .finally(() => {
-          if (inputRef.current) inputRef.current.value = '';
-        });
-    });
+    uploadImageFiles(prepared.map((p) => p.file))
+      .then((urls) => {
+        setItems((prev) =>
+          prev.map((item) => {
+            const index = prepared.findIndex((p) => p.id === item.id);
+            if (index === -1) return item;
+            if (item.uploadKey !== prepared[index].uploadKey) return item;
+            const url = urls[index];
+            if (!url) return { ...item, status: 'error' as UploadStatus };
+            if (item.preview.startsWith('blob:')) {
+              URL.revokeObjectURL(item.preview);
+            }
+            return {
+              ...item,
+              preview: url,
+              url,
+              status: 'uploaded' as UploadStatus,
+              file: undefined,
+            };
+          })
+        );
+      })
+      .catch((error: any) => {
+        console.error('Upload failed:', error);
+        toast.error(
+          error?.message ? `Upload failed: ${error.message}` : 'Upload failed'
+        );
+        setItems((prev) =>
+          prev.map((item) => {
+            const replacement = prepared.find((p) => p.id === item.id);
+            if (!replacement || item.uploadKey !== replacement.uploadKey) {
+              return item;
+            }
+            return { ...item, status: 'error' as UploadStatus };
+          })
+        );
+      })
+      .finally(() => {
+        if (inputRef.current) inputRef.current.value = '';
+      });
   };
 
   const handleFiles = (selectedFiles: File[]) => {
@@ -292,53 +318,44 @@ export function ImageUploader({
       file,
       size: file.size,
       status: 'uploading' as UploadStatus,
-      uploadKey: `${Date.now()}-${Math.random()}`,
     }));
 
     setItems((prev) => [...prev, ...newItems]);
 
-    Promise.all(
-      newItems.map(async (item) => {
-        try {
-          const url = await uploadImageFile(item.file as File);
-          setItems((prev) =>
-            prev.map((current) => {
-              if (current.id !== item.id) return current;
-              if (
-                current.uploadKey &&
-                item.uploadKey &&
-                current.uploadKey !== item.uploadKey
-              ) {
-                return current;
-              }
-              if (current.preview.startsWith('blob:')) {
-                URL.revokeObjectURL(current.preview);
-              }
-              return {
-                ...current,
-                preview: url,
-                url,
-                status: 'uploaded' as UploadStatus,
-                file: undefined,
-              };
-            })
-          );
-        } catch (error: any) {
-          console.error('Upload failed:', error);
-          toast.error(
-            error?.message ? `Upload failed: ${error.message}` : 'Upload failed'
-          );
-          setItems((prev) =>
-            prev.map((current) => {
-              if (current.id !== item.id) return current;
-              if (current.uploadKey && current.uploadKey !== item.uploadKey)
-                return current;
-              return { ...current, status: 'error' as UploadStatus };
-            })
-          );
-        }
+    uploadImageFiles(filesToAdd)
+      .then((urls) => {
+        setItems((prev) =>
+          prev.map((current) => {
+            const index = newItems.findIndex((item) => item.id === current.id);
+            if (index === -1) return current;
+            const url = urls[index];
+            if (!url) return { ...current, status: 'error' as UploadStatus };
+            if (current.preview.startsWith('blob:')) {
+              URL.revokeObjectURL(current.preview);
+            }
+            return {
+              ...current,
+              preview: url,
+              url,
+              status: 'uploaded' as UploadStatus,
+              file: undefined,
+            };
+          })
+        );
       })
-    );
+      .catch((error: any) => {
+        console.error('Upload failed:', error);
+        toast.error(
+          error?.message ? `Upload failed: ${error.message}` : 'Upload failed'
+        );
+        setItems((prev) =>
+          prev.map((current) =>
+            newItems.some((item) => item.id === current.id)
+              ? { ...current, status: 'error' as UploadStatus }
+              : current
+          )
+        );
+      });
 
     if (inputRef.current) inputRef.current.value = '';
   };
@@ -467,19 +484,26 @@ export function ImageUploader({
       <div
         className={cn(
           'flex flex-wrap gap-4',
-          allowMultiple ? 'flex-wrap' : 'flex-nowrap'
+          allowMultiple ? 'flex-wrap' : 'flex-nowrap',
+          isFill && 'w-full'
         )}
       >
         {items.map((item) => (
           <div
             key={item.id}
-            className="group border-border bg-muted/50 hover:border-border hover:bg-muted relative overflow-hidden rounded-xl border p-1 shadow-sm transition"
+            className={cn(
+              'group border-border bg-muted/50 hover:border-border hover:bg-muted relative overflow-hidden rounded-xl border p-1 shadow-sm transition',
+              isFill && 'w-full'
+            )}
           >
             <div className="relative overflow-hidden rounded-lg">
               <img
                 src={item.preview}
                 alt="Preview"
-                className="h-32 w-32 rounded-lg object-cover"
+                className={cn(
+                  'rounded-lg object-cover',
+                  isFill ? 'h-56 w-full' : 'h-32 w-32'
+                )}
               />
               {item.size && (
                 <span className="bg-background text-muted-foreground absolute bottom-2 left-2 rounded-md px-2 py-1 text-[10px] font-medium">
@@ -525,11 +549,19 @@ export function ImageUploader({
         ))}
 
         {items.length < maxCount && (
-          <div className="group border-border bg-muted/50 hover:border-border hover:bg-muted relative overflow-hidden rounded-xl border border-dashed p-1 shadow-sm transition">
+          <div
+            className={cn(
+              'group border-border bg-muted/50 hover:border-border hover:bg-muted relative overflow-hidden rounded-xl border border-dashed p-1 shadow-sm transition',
+              isFill && 'w-full'
+            )}
+          >
             <div className="relative overflow-hidden rounded-lg">
               <button
                 type="button"
-                className="flex h-32 w-32 flex-col items-center justify-center gap-2"
+                className={cn(
+                  'flex flex-col items-center justify-center gap-2',
+                  isFill ? 'h-56 w-full' : 'h-32 w-32'
+                )}
                 onClick={openFilePicker}
               >
                 <div className="border-border flex h-10 w-10 items-center justify-center rounded-full border border-dashed">

@@ -1,13 +1,17 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, notFound } from '@tanstack/react-router';
 
 import { m } from '@/paraglide/messages.js';
 import { getLocale } from '@/paraglide/runtime.js';
 import { Footer } from '@/blocks/footer';
 import { GuestPostLanding } from '@/blocks/guest-post';
 import { Header } from '@/blocks/header';
+import { videoSite } from '@/content/video/config';
 
 export const Route = createFileRoute('/guest-post')({
   loader: () => {
+    // Guest posts publish to /blog, which is off by default — see
+    // videoSite.blogEnabled.
+    if (!videoSite.blogEnabled) throw notFound();
     const locale = getLocale();
     return {
       title: m['guest_posts.landing.title']({}, { locale }),

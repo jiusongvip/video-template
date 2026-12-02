@@ -554,6 +554,7 @@ export function getSettings(): Setting[] {
       type: 'switch',
       group: 'guest_post',
       tab: 'user',
+      tip: 'Requires the blog to be enabled in code (videoSite.blogEnabled). While the blog is off, guest posts stay unavailable.',
     },
     {
       name: 'guest_post_min_words',

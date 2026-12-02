@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, notFound } from '@tanstack/react-router';
 import { ArrowRight } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
@@ -10,9 +10,12 @@ import { Header } from '@/blocks/header';
 import { BlogCard } from '@/components/blog-card';
 import { formatPostDate } from '@/content/posts';
 import { getBlogPostsFn, getGuestPostsOpenFn } from '@/content/posts/server';
+import { videoSite } from '@/content/video/config';
 
 export const Route = createFileRoute('/blog/')({
   loader: async () => {
+    // Blog is off by default for the video template — see videoSite.blogEnabled.
+    if (!videoSite.blogEnabled) throw notFound();
     const locale = getLocale();
     const [posts, guestPostsOpen] = await Promise.all([
       getBlogPostsFn({ data: { locale } }),

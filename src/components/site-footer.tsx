@@ -34,14 +34,20 @@ export function SiteFooter({
   columns,
   socials,
   copyright,
+  brandName,
   builtWith = 'pill',
+  showBottomBar = true,
 }: {
   tagline?: string;
   columns?: FooterColumn[];
   socials?: FooterSocial[];
   copyright?: string;
+  /** Brand used in the copyright line; falls back to the app name. */
+  brandName?: string;
   /** Style of the "Built with ShipAny" attribution. */
   builtWith?: 'pill' | 'text';
+  /** Hide the attribution/copyright bar entirely. */
+  showBottomBar?: boolean;
 }) {
   const year = new Date().getFullYear();
 
@@ -134,13 +140,18 @@ export function SiteFooter({
         </div>
 
         {/* Bottom bar */}
-        <div className="mt-6 flex flex-col gap-3 border-t border-neutral-800 pt-5 sm:flex-row sm:items-center sm:justify-between">
-          <BuiltWithShipAny variant={builtWith} className="text-neutral-200" />
-          <span className="text-sm text-neutral-400">
-            {copyright ||
-              `© ${year} ${envConfigs.app_name}. All rights reserved.`}
-          </span>
-        </div>
+        {showBottomBar && (
+          <div className="mt-6 flex flex-col gap-3 border-t border-neutral-800 pt-5 sm:flex-row sm:items-center sm:justify-between">
+            <BuiltWithShipAny
+              variant={builtWith}
+              className="text-neutral-200"
+            />
+            <span className="text-sm text-neutral-400">
+              {copyright ||
+                `© ${year} ${brandName || envConfigs.app_name}. All rights reserved.`}
+            </span>
+          </div>
+        )}
       </div>
     </footer>
   );

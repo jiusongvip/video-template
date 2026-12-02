@@ -1,13 +1,19 @@
 import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LoaderCircle, Play } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useSession } from '@/core/auth/client';
+import { Link } from '@/core/i18n/navigation';
 import { apiGet, apiPost } from '@/lib/api-client';
+import {
+  ImageUploader,
+  type ImageUploaderValue,
+} from '@/components/image-uploader';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { videoSite } from '@/content/video/config';
-import { videoTemplates, getVideoTemplate } from '@/content/video/templates';
+import { getVideoTemplate, videoTemplates } from '@/content/video/templates';
 
 type VideoTask = {
   id: string;
@@ -31,9 +37,21 @@ function videoFromTask(task: VideoTask): string | undefined {
 
 export function VideoGenerator() {
   const { data: session } = useSession();
+  const queryClient = useQueryClient();
+  // The generation ledger holds one unit per purchased video; the UI only
+  // ever calls this "videos available".
+  const balanceQuery = useQuery({
+    queryKey: ['video-balance'],
+    queryFn: () => apiGet<{ balance: number }>('/api/credits'),
+    enabled: !!session?.user,
+  });
+  const balance = balanceQuery.data?.balance ?? 0;
   const [templateSlug, setTemplateSlug] = useState(videoTemplates[0].slug);
-  const [prompt, setPrompt] = useState(videoTemplates[0].prompt);
-  const [aspectRatio, setAspectRatio] = useState<string>(videoSite.defaultAspectRatio);
+  const [aspectRatio, setAspectRatio] = useState<string>(
+    videoSite.defaultAspectRatio
+  );
+  const [referenceImages, setReferenceImages] = useState<string[]>([]);
+  const [imagesUploading, setImagesUploading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState(0);
   const [resultUrl, setResultUrl] = useState<string>();
@@ -43,17 +61,27 @@ export function VideoGenerator() {
     const t = new URLSearchParams(window.location.search).get('template');
     if (t && getVideoTemplate(t)) {
       setTemplateSlug(t);
-      setPrompt(getVideoTemplate(t)!.prompt);
     }
   }, []);
 
   function selectTemplate(slug: string) {
     setTemplateSlug(slug);
-    const t = getVideoTemplate(slug);
-    if (t) setPrompt(t.prompt);
+  }
+
+  function handleImagesChange(items: ImageUploaderValue[]) {
+    setReferenceImages(
+      items
+        .filter((item) => item.status === 'uploaded' && item.url)
+        .map((item) => item.url as string)
+    );
+    setImagesUploading(items.some((item) => item.status === 'uploading'));
   }
 
   async function generate() {
+    if (imagesUploading) {
+      toast.error('Wait for the reference image to finish uploading');
+      return;
+    }
     setGenerating(true);
     setResultUrl(undefined);
     setProgress(8);
@@ -63,20 +91,22 @@ export function VideoGenerator() {
 
     try {
       if (!session?.user) {
-        // Public Mock demo — no login / credits needed to preview the flow
+        // Public Mock demo — no login / payment needed to preview the flow
         await new Promise((r) => setTimeout(r, 2200));
         window.clearInterval(timer);
         setProgress(100);
         setResultUrl(videoSite.mockVideoUrl);
         setIsMockDemo(true);
         setGenerating(false);
-        toast.success('Mock video ready (demo mode — sign in to save it to My Videos)');
+        toast.success(
+          'Mock video ready (demo mode — sign in to save it to My Videos)'
+        );
         return;
       }
       const res = await apiPost<{ taskId: string }>('/api/video/generate', {
         template: templateSlug,
-        prompt,
         aspectRatio,
+        referenceImages,
       });
       // Poll once / twice — mock completes instantly server-side
       for (let i = 0; i < 10; i++) {
@@ -87,11 +117,12 @@ export function VideoGenerator() {
           setResultUrl(videoFromTask(task) || videoSite.mockVideoUrl);
           setIsMockDemo(false);
           setGenerating(false);
+          queryClient.invalidateQueries({ queryKey: ['video-balance'] });
           toast.success('Mock video ready');
           return;
         }
         if (task.status === 'failed' || task.status === 'canceled') {
-          throw new Error('Generation failed. Credits were returned.');
+          throw new Error('Generation failed. Your video was returned.');
         }
         await new Promise((r) => setTimeout(r, 800));
       }
@@ -101,7 +132,7 @@ export function VideoGenerator() {
       setGenerating(false);
       setProgress(0);
       if (e?.message === 'Insufficient credits') {
-        toast.error('Insufficient credits — get the video pack on Pricing.');
+        toast.error('No videos available — buy a video on Pricing.');
         window.location.href = '/pricing';
         return;
       }
@@ -110,77 +141,166 @@ export function VideoGenerator() {
   }
 
   const selected = getVideoTemplate(templateSlug);
+  const imageLimit = videoSite.referenceImageLimit;
+  const imageHint =
+    imageLimit > 1
+      ? `Optional — up to ${imageLimit} reference images (product, character or scene).`
+      : 'Optional — one reference image (product, character or scene).';
 
   return (
     <section id="create" className="bg-muted/40 px-4 py-16 sm:py-20">
       <div className="bg-background mx-auto max-w-5xl rounded-3xl border p-6 sm:p-10">
-        <h2 className="font-serif text-4xl tracking-tight">Create your video</h2>
+        <h2 className="font-serif text-4xl tracking-tight">
+          Create your video
+        </h2>
         <p className="text-muted-foreground mt-3">
-          One video, {videoSite.creditsPerVideo} credits · Default {videoSite.defaultAspectRatio} · Mock provider
+          One video, ${videoSite.priceUsd} · Default{' '}
+          {videoSite.defaultAspectRatio} · Mock provider
           {!session?.user ? ' · Demo runs without sign-in' : ''}
         </p>
 
         <div className="mt-8 grid gap-8 lg:grid-cols-5">
           <div className="lg:col-span-2">
-            <Label>1. Select a template</Label>
-            <div className="mt-3 space-y-2">
-              {videoTemplates.map((t) => (
-                <button
-                  key={t.slug}
-                  type="button"
-                  onClick={() => selectTemplate(t.slug)}
-                  className={`w-full rounded-xl border p-3 text-left ${templateSlug === t.slug ? 'border-foreground bg-muted' : 'border-border'}`}
+            <div className="bg-muted/20 flex h-full flex-col rounded-2xl border p-5">
+              <Label>1. Add a reference image</Label>
+              <p className="text-muted-foreground mt-1 text-xs">{imageHint}</p>
+              <ImageUploader
+                className="mt-3"
+                size="fill"
+                allowMultiple={imageLimit > 1}
+                maxImages={imageLimit}
+                maxSizeMB={videoSite.uploadMaxMb}
+                onChange={handleImagesChange}
+              />
+              <ul className="text-muted-foreground mt-4 space-y-1 text-xs">
+                <li>Clear, front-facing photo</li>
+                <li>Product, character or scene</li>
+                <li>JPG, PNG or WebP up to {videoSite.uploadMaxMb}MB</li>
+              </ul>
+              {!session?.user ? (
+                <p className="text-muted-foreground mt-3 text-xs">
+                  Demo mode: the mock preview is a sample clip. Sign in to
+                  generate and save a task with your image.
+                </p>
+              ) : null}
+              <div className="mt-auto pt-5">
+                <Label>Aspect ratio</Label>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {videoSite.supportedAspectRatios.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setAspectRatio(r)}
+                      className={`rounded-full border px-4 py-2 text-sm ${aspectRatio === r ? 'bg-foreground text-background' : ''}`}
+                    >
+                      {r}
+                      {r === '16:9' ? ' (default)' : ''}
+                    </button>
+                  ))}
+                </div>
+                <Button
+                  onClick={generate}
+                  disabled={generating || imagesUploading}
+                  className="mt-5 w-full"
                 >
-                  <strong className="text-sm">{t.name}</strong>
-                  <span className="text-muted-foreground block text-xs">{t.category} · {t.durationSeconds}s · {t.credits} credits</span>
-                </button>
-              ))}
-            </div>
-            <div className="mt-5">
-              <Label>Aspect ratio</Label>
-              <div className="mt-2 flex gap-2">
-                {videoSite.supportedAspectRatios.map((r) => (
-                  <button key={r} type="button" onClick={() => setAspectRatio(r)}
-                    className={`rounded-full border px-4 py-2 text-sm ${aspectRatio === r ? 'bg-foreground text-background' : ''}`}>
-                    {r}{r === '16:9' ? ' (default)' : ''}
-                  </button>
-                ))}
+                  {imagesUploading
+                    ? 'Uploading image…'
+                    : generating
+                      ? 'Generating…'
+                      : 'Generate video'}
+                </Button>
+                {session?.user ? (
+                  <p className="text-muted-foreground mt-2 text-center text-xs">
+                    {balanceQuery.isPending ? (
+                      'Checking your videos…'
+                    ) : balance > 0 ? (
+                      `${balance} video${balance === 1 ? '' : 's'} available`
+                    ) : (
+                      <>
+                        No videos available.{' '}
+                        <Link
+                          href="/pricing"
+                          className="underline underline-offset-4"
+                        >
+                          Buy a video
+                        </Link>
+                      </>
+                    )}
+                  </p>
+                ) : null}
               </div>
             </div>
           </div>
 
-          <div className="lg:col-span-3">
-            <Label htmlFor="video-prompt">2. Describe your video</Label>
-            <textarea
-              id="video-prompt"
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              rows={5}
-              className="border-input bg-background mt-3 w-full rounded-xl border p-3 text-sm"
-            />
-            <div className="relative mt-5 aspect-video w-full overflow-hidden rounded-2xl bg-black">
+          <div className="flex h-full flex-col lg:col-span-3">
+            <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black">
               {resultUrl ? (
-                <video src={resultUrl} poster={selected?.poster} controls autoPlay loop playsInline className="size-full object-cover" />
+                <video
+                  src={resultUrl}
+                  poster={selected?.poster}
+                  controls
+                  autoPlay
+                  loop
+                  playsInline
+                  className="size-full object-cover"
+                />
               ) : generating ? (
                 <div className="flex size-full flex-col items-center justify-center gap-3 text-white">
                   <LoaderCircle className="size-8 animate-spin" />
-                  <p className="text-sm">Generating mock video… {Math.round(progress)}%</p>
+                  <p className="text-sm">
+                    Generating mock video… {Math.round(progress)}%
+                  </p>
                   <div className="h-2 w-56 overflow-hidden rounded bg-white/20">
-                    <div className="h-full bg-white transition-all" style={{ width: `${progress}%` }} />
+                    <div
+                      className="h-full bg-white transition-all"
+                      style={{ width: `${progress}%` }}
+                    />
                   </div>
                 </div>
               ) : (
                 <div className="flex size-full flex-col items-center justify-center gap-2 text-white">
                   <Play className="size-10" />
-                  <p className="text-sm opacity-80">16:9 preview — your video will appear here</p>
-                  {selected ? <p className="text-xs opacity-60">{selected.name} · {selected.durationSeconds}s</p> : null}
+                  <p className="text-sm opacity-80">
+                    16:9 preview — your video will appear here
+                  </p>
+                  {selected ? (
+                    <p className="text-xs opacity-60">
+                      {selected.name} · {selected.durationSeconds}s
+                    </p>
+                  ) : null}
                 </div>
               )}
             </div>
-            {isMockDemo && resultUrl ? <p className="mt-2 text-xs opacity-60">Demo mock — sample MP4, not an AI result.</p> : null}
-            <Button onClick={generate} disabled={generating} className="mt-5 w-full sm:w-auto">
-              {generating ? 'Generating…' : `Generate video (${videoSite.creditsPerVideo} credits)`}
-            </Button>
+            {isMockDemo && resultUrl ? (
+              <p className="mt-2 text-xs opacity-60">
+                Demo mock — sample MP4, not an AI result.
+              </p>
+            ) : null}
+
+            {/* Template picker: only meaningful when the library has more
+                than one template. A single-template vertical hides it. */}
+            {videoTemplates.length > 1 ? (
+              <div className="mt-5">
+                <Label>Template</Label>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {videoTemplates.map((t) => (
+                    <button
+                      key={t.slug}
+                      type="button"
+                      onClick={() => selectTemplate(t.slug)}
+                      className={`rounded-full border px-4 py-2 text-sm ${templateSlug === t.slug ? 'bg-foreground text-background' : ''}`}
+                    >
+                      {t.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <p className="text-muted-foreground mt-auto pt-5 text-xs">
+              The template prompt is applied automatically — no prompt editing
+              needed.
+            </p>
           </div>
         </div>
       </div>

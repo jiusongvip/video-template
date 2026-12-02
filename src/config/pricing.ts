@@ -10,6 +10,12 @@
 
 import { PaymentInterval, PaymentType } from '@/core/payment/types';
 
+/**
+ * Price of one video in USD. The single source for both the displayed copy
+ * (src/content/video/config.ts) and the checkout catalog below.
+ */
+export const VIDEO_PRICE_USD = 4.99;
+
 export type PricingPlanInfo = {
   name: string;
   interval: PaymentInterval;
@@ -48,15 +54,19 @@ export type PricingProduct = {
  * Keys MUST match what the pricing UI sends as product_id.
  */
 export const pricingCatalog: Record<string, PricingProduct> = {
-  video_pack_100: {
-    productId: 'video_pack_100',
-    productName: 'Video Credits',
-    planName: '100 Credits',
-    description: '100 video credits — 5 mock/real videos at 20 credits each',
+  /**
+   * The video product: one purchase = one generated video. `credits` is only
+   * the internal generation unit (1 = one video); the UI never shows credits.
+   */
+  video_single: {
+    productId: 'video_single',
+    productName: 'AI Video',
+    planName: '1 Video',
+    description: 'One AI video — choose any template, 16:9 or 9:16.',
     type: PaymentType.ONE_TIME,
-    priceInCents: 499,
+    priceInCents: Math.round(VIDEO_PRICE_USD * 100),
     currency: 'usd',
-    credits: 100,
+    credits: 1,
   },
   starter_monthly: {
     productId: 'starter_monthly',

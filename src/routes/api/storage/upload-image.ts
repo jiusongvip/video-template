@@ -44,15 +44,20 @@ async function POST({ request }: { request: Request }) {
   try {
     const auth = getAuth();
     const session = await auth.api.getSession({ headers: request.headers });
-    if (!session?.user) return respErr('Unauthorized');
 
-    // Per account too: one user can't sidestep the IP bucket by switching networks.
-    const userLimited = enforceMinIntervalRateLimit(request, {
-      intervalMs: 1000,
-      keyPrefix: 'upload-image',
-      extraKey: session.user.id,
-    });
-    if (userLimited) return userLimited;
+    // Uploads are deliberately public: the video generator lets signed-out
+    // visitors add a reference image before the mock demo. The IP limit above
+    // still applies to everyone, and signed-in users get a second bucket so
+    // switching networks does not sidestep it. Anonymous uploads are limited
+    // to raster images, 10MB per file and 20MB per request below.
+    if (session?.user) {
+      const userLimited = enforceMinIntervalRateLimit(request, {
+        intervalMs: 1000,
+        keyPrefix: 'upload-image',
+        extraKey: session.user.id,
+      });
+      if (userLimited) return userLimited;
+    }
 
     // Refuse oversized bodies before buffering them, when the size is declared.
     const declared = Number(request.headers.get('content-length') || 0);

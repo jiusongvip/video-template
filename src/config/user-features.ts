@@ -7,7 +7,12 @@
 export const USER_FEATURES = {
   /** Security page (change password). */
   security_enabled: true,
-  credits_enabled: true,
+  /**
+   * Generic credits page/history. The video template sells per video, so the
+   * remaining video count is shown in the generator instead; the admin can
+   * still grant/see the internal ledger.
+   */
+  credits_enabled: false,
   billing_enabled: true,
   payments_enabled: true,
   /** API Keys page. Off until the project actually offers an API. */

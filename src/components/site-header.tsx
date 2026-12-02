@@ -23,7 +23,14 @@ export interface NavLink {
 /** Off-site URLs render as plain <a>; internal paths use the locale-aware Link. */
 const isExternalHref = (href: string) => /^https?:\/\//.test(href);
 
-export function SiteHeader({ navLinks }: { navLinks?: NavLink[] }) {
+export function SiteHeader({
+  navLinks,
+  brandName,
+}: {
+  navLinks?: NavLink[];
+  /** Brand shown top-left; falls back to the app name. */
+  brandName?: string;
+}) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { data: session } = useSession();
   const user = session?.user;
@@ -34,7 +41,7 @@ export function SiteHeader({ navLinks }: { navLinks?: NavLink[] }) {
         {/* Brand */}
         <Link href="/" className="flex items-center">
           <span className="font-serif text-lg italic">
-            {envConfigs.app_name}
+            {brandName || envConfigs.app_name}
           </span>
         </Link>
 

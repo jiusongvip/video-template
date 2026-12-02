@@ -1,11 +1,29 @@
 import { createFileRoute } from '@tanstack/react-router';
 
+import { getLocale } from '@/paraglide/runtime.js';
 import { Footer } from '@/blocks/footer';
 import { Header } from '@/blocks/header';
 import { SupportWidget } from '@/blocks/support-widget';
 import { VideoGenerator } from '@/blocks/video-generator';
-import { VideoFaq, VideoHero, VideoHowItWorks, VideoTemplateWall, videoFaqItems } from '@/blocks/video-sections';
+import {
+  VideoFaq,
+  videoFaqItems,
+  VideoFeatures,
+  VideoFinalCta,
+  VideoHero,
+  VideoHowItWorks,
+  VideoPricingTeaser,
+  VideoSpecs,
+  VideoTemplateWall,
+  VideoUseCases,
+} from '@/blocks/video-sections';
 import { videoSite } from '@/content/video/config';
+import {
+  faqJsonLd,
+  videoHomeJsonLd,
+  videoSeoLinks,
+  videoSeoMeta,
+} from '@/content/video/seo';
 
 function HomePage() {
   return (
@@ -15,8 +33,13 @@ function HomePage() {
         <VideoHero />
         <VideoGenerator />
         <VideoTemplateWall />
+        <VideoSpecs />
         <VideoHowItWorks />
+        <VideoFeatures />
+        <VideoUseCases />
+        <VideoPricingTeaser />
         <VideoFaq />
+        <VideoFinalCta />
       </main>
       <Footer />
       <SupportWidget />
@@ -25,35 +48,28 @@ function HomePage() {
 }
 
 export const Route = createFileRoute('/')({
-  head: () => ({
-    meta: [
-      { title: `${videoSite.brandName} — ${videoSite.heroTitle}` },
-      { name: 'description', content: videoSite.heroSubtitle },
-    ],
-    links: [{ rel: 'canonical', href: videoSite.domain }],
-    scripts: [
-      {
-        type: 'application/ld+json',
-        children: JSON.stringify({
-          '@context': 'https://schema.org',
-          '@type': 'Product',
-          name: videoSite.brandName,
-          offers: { '@type': 'Offer', price: videoSite.priceUsd, priceCurrency: 'USD', availability: 'https://schema.org/InStock' },
-        }),
-      },
-      {
-        type: 'application/ld+json',
-        children: JSON.stringify({
-          '@context': 'https://schema.org',
-          '@type': 'FAQPage',
-          mainEntity: videoFaqItems.map(([name, text]) => ({
-            '@type': 'Question',
-            name,
-            acceptedAnswer: { '@type': 'Answer', text },
-          })),
-        }),
-      },
-    ],
-  }),
+  loader: () => ({ locale: getLocale() }),
+  head: ({ loaderData }) => {
+    const locale = loaderData?.locale ?? 'en';
+    return {
+      meta: videoSeoMeta({
+        title: `${videoSite.seo.homeTitle} | ${videoSite.brandName}`,
+        description: videoSite.seo.homeDescription,
+        path: '/',
+        locale,
+      }),
+      links: videoSeoLinks('/', locale),
+      scripts: [
+        {
+          type: 'application/ld+json',
+          children: JSON.stringify(videoHomeJsonLd(locale)),
+        },
+        {
+          type: 'application/ld+json',
+          children: JSON.stringify(faqJsonLd(videoFaqItems)),
+        },
+      ],
+    };
+  },
   component: HomePage,
 });
